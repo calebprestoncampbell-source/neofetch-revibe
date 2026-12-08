@@ -1,0 +1,22 @@
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/neofetch-plus/config.conf"
+
+# Defaults; the config file can override these.
+COLOR="cyan"
+LOGO_COLOR="blue"
+SHOW_LOGO=1
+SHOW_OS=1
+SHOW_KERNEL=1
+SHOW_UPTIME=1
+SHOW_PACKAGES=1
+SHOW_SHELL=1
+SHOW_RESOLUTION=1
+SHOW_DESKTOP=1
+SHOW_TERMINAL=1
+SHOW_CPU=1
+SHOW_GPU=1
+SHOW_MEMORY=1
+
+if [[ -f "$CONFIG_FILE" ]]; then
+  # This is a Bash config file: only use one you trust.
+  source "$CONFIG_FILE"
+fi
