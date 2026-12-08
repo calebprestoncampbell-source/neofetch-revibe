@@ -1,12 +1,36 @@
 #!/usr/bin/env bash
-set -u
 
-# neofetch-plus: standalone Linux system summary
+# neofetch-revive: standalone Linux system summary
 
-read_os() {
+set -e
+
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/neofetch-plus/config.conf"
+
+# Defaults; config.conf can override these.
+COLOR="cyan"
+LOGO_COLOR="blue"
+SHOW_LOGO=1
+SHOW_OS=1
+SHOW_KERNEL=1
+SHOW_UPTIME=1
+SHOW_PACKAGES=1
+SHOW_SHELL=1
+SHOW_RESOLUTION=1
+SHOW_DESKTOP=1
+SHOW_TERMINAL=1
+SHOW_CPU=1
+SHOW_GPU=1
+SHOW_MEMORY=1
+
+# This is a Bash config file. Only load a config you trust.
+if [[ -f "$CONFIG_FILE" ]]; then
+  source "$CONFIG_FILE"
+fi
+
+detect_distro() {
   if [[ -r /etc/os-release ]]; then
     . /etc/os-release
-    printf '%s' "${PRETTY_NAME:-Linux}"
+    printf '%s' "${PRETTY_NAME:-${NAME:-Linux}}"
   else
     printf 'Linux'
   fi
@@ -19,7 +43,10 @@ read_uptime() {
       days = int(seconds / 86400)
       hours = int((seconds % 86400) / 3600)
       minutes = int((seconds % 3600) / 60)
-      if (days > 0) printf "%d days, ", days
+
+      if (days > 0) {
+        printf "%d days, ", days
+      }
       printf "%d hours, %d mins", hours, minutes
     }' /proc/uptime
   else
@@ -33,8 +60,12 @@ read_memory() {
       /^MemTotal:/ { total = $2 }
       /^MemAvailable:/ { available = $2 }
       END {
-        used = total - available
-        printf "%.1f GiB / %.1f GiB", used / 1048576, total / 1048576
+        if (total > 0) {
+          used = total - available
+          printf "%.1f GiB / %.1f GiB", used / 1048576, total / 1048576
+        } else {
+          print "Unknown"
+        }
       }
     ' /proc/meminfo
   else
@@ -55,26 +86,48 @@ read_resolution() {
 }
 
 read_packages() {
-  local manager count
-  for manager in pacman dpkg-query rpm apk; do
-    if command -v "$manager" >/dev/null 2>&1; then
-      case "$manager" in
-        pacman) count=$(pacman -Qq 2>/dev/null | wc -l) ;;
-        dpkg-query) count=$(dpkg-query -f '${binary:Package}\n' -W 2>/dev/null | wc -l) ;;
-        rpm) count=$(rpm -qa 2>/dev/null | wc -l) ;;
-        apk) count=$(apk info 2>/dev/null | wc -l) ;;
-      esac
-      printf '%s (%s)' "${count//[[:space:]]/}" "$manager"
-      return
-    fi
-  done
- 
-detect_distro() {
-  if [[ -r /etc/os-release ]]; then
-    . /etc/os-release
-    printf '%s' "${PRETTY_NAME:-${NAME:-Linux}}"
+  local count
+
+  if command -v pacman >/dev/null 2>&1; then
+    count=$(pacman -Qq 2>/dev/null | wc -l)
+    printf '%s (pacman)' "$count"
+  elif command -v dpkg-query >/dev/null 2>&1; then
+    count=$(dpkg-query -f '${binary:Package}\n' -W 2>/dev/null | wc -l)
+    printf '%s (dpkg)' "$count"
+  elif command -v rpm >/dev/null 2>&1; then
+    count=$(rpm -qa 2>/dev/null | wc -l)
+    printf '%s (rpm)' "$count"
+  elif command -v apk >/dev/null 2>&1; then
+    count=$(apk info 2>/dev/null | wc -l)
+    printf '%s (apk)' "$count"
   else
-    printf 'Linux'
+    printf 'Unknown'
+  fi
+}
+
+read_cpu() {
+  if [[ -r /proc/cpuinfo ]]; then
+    awk -F ': ' '/^model name/ { print $2; exit }' /proc/cpuinfo
+  else
+    uname -p 2>/dev/null || uname -m
+  fi
+}
+
+read_gpu() {
+  if command -v lspci >/dev/null 2>&1; then
+    lspci 2>/dev/null |
+      awk -F ': ' '
+        /VGA compatible controller|3D controller|Display controller/ {
+          print $2
+          found = 1
+          exit
+        }
+        END {
+          if (!found) print "Unknown"
+        }
+      '
+  else
+    printf 'Unknown (install pciutils for detection)'
   fi
 }
 
@@ -94,3 +147,64 @@ LOGO
 
   printf '       %s\n' "$distro"
 }
+
+color_code() {
+  case "$1" in
+    black)   printf '\033[30m' ;;
+    red)     printf '\033[31m' ;;
+    green)   printf '\033[32m' ;;
+    yellow)  printf '\033[33m' ;;
+    blue)    printf '\033[34m' ;;
+    magenta) printf '\033[35m' ;;
+    cyan)    printf '\033[36m' ;;
+    white)   printf '\033[37m' ;;
+    *)       printf '\033[36m' ;;
+  esac
+}
+
+print_info() {
+  local enabled="$1"
+  local label="$2"
+  local value="$3"
+
+  if [[ "$enabled" == "1" ]]; then
+    printf '  %s%-12s%s %s\n' "$info_color" "${label}:" "$reset" "$value"
+  fi
+}
+
+user_host="${USER:-$(id -un)}@$(hostname)"
+os=$(detect_distro)
+kernel=$(uname -r)
+uptime_value=$(read_uptime)
+packages=$(read_packages)
+shell_name="${SHELL##*/}"
+resolution=$(read_resolution)
+desktop="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-Unknown}}"
+terminal="${TERM_PROGRAM:-${TERM:-Unknown}}"
+cpu=$(read_cpu)
+gpu=$(read_gpu)
+memory=$(read_memory)
+
+info_color=$(color_code "$COLOR")
+logo_color=$(color_code "$LOGO_COLOR")
+reset=$'\033[0m'
+
+printf '%s\n\n' "${info_color}${user_host}${reset}"
+
+if [[ "$SHOW_LOGO" == "1" ]]; then
+  printf '%s' "$logo_color"
+  print_logo
+  printf '%s\n\n' "$reset"
+fi
+
+print_info "$SHOW_OS"         "OS"         "$os"
+print_info "$SHOW_KERNEL"     "Kernel"     "$kernel"
+print_info "$SHOW_UPTIME"     "Uptime"     "$uptime_value"
+print_info "$SHOW_PACKAGES"   "Packages"   "$packages"
+print_info "$SHOW_SHELL"      "Shell"      "$shell_name"
+print_info "$SHOW_RESOLUTION" "Resolution" "$resolution"
+print_info "$SHOW_DESKTOP"    "Desktop"    "$desktop"
+print_info "$SHOW_TERMINAL"   "Terminal"   "$terminal"
+print_info "$SHOW_CPU"        "CPU"        "$cpu"
+print_info "$SHOW_GPU"        "GPU"        "$gpu"
+print_info "$SHOW_MEMORY"     "Memory"     "$memory"
