@@ -68,57 +68,29 @@ read_packages() {
       return
     fi
   done
-  printf 'Unknown'
-}
-
-read_cpu() {
-  if [[ -r /proc/cpuinfo ]]; then
-    awk -F ': ' '/^model name/ { print $2; exit }' /proc/cpuinfo
+ 
+detect_distro() {
+  if [[ -r /etc/os-release ]]; then
+    . /etc/os-release
+    printf '%s' "${PRETTY_NAME:-${NAME:-Linux}}"
   else
-    uname -p 2>/dev/null || uname -m
+    printf 'Linux'
   fi
 }
 
-read_gpu() {
-  if command -v lspci >/dev/null 2>&1; then
-    lspci 2>/dev/null |
-      awk -F ': ' '/VGA compatible controller|3D controller|Display controller/ {
-        print $2
-        found = 1
-        exit
-      } END { if (!found) print "Unknown" }'
-  else
-    printf 'Unknown (install pciutils for detection)'
-  fi
+print_logo() {
+  local distro
+  distro=$(detect_distro)
+
+  cat <<'LOGO'
+       .----.
+      / .--. \
+     / /    \ \
+     | |    | |
+     \ \    / /
+      \ '--' /
+       '----'
+LOGO
+
+  printf '       %s\n' "$distro"
 }
-
-user_host="${USER:-$(id -un)}@$(hostname)"
-os=$(read_os)
-kernel=$(uname -r)
-uptime=$(read_uptime)
-shell="${SHELL##*/}"
-resolution=$(read_resolution)
-packages=$(read_packages)
-cpu=$(read_cpu)
-gpu=$(read_gpu)
-memory=$(read_memory)
-desktop="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-Unknown}}"
-terminal="${TERM_PROGRAM:-${TERM:-Unknown}}"
-
-cyan=$'\033[36m'
-blue=$'\033[34m'
-reset=$'\033[0m'
-
-printf '%s\n' \
-  "${blue}      .----.${reset}  ${cyan}${user_host}${reset}" \
-  "${blue}     / .--. \\${reset} ${cyan}OS:         ${reset}${os}" \
-  "${blue}    / /    \\ \\${reset}${cyan}Kernel:     ${reset}${kernel}" \
-  "${blue}    | |    | |${reset}${cyan}Uptime:     ${reset}${uptime}" \
-  "${blue}    \\ \\    / /${reset}${cyan}Packages:   ${reset}${packages}" \
-  "${blue}     \\ '--' /${reset}${cyan}Shell:      ${reset}${shell}" \
-  "${blue}      '----'${reset}  ${cyan}Resolution: ${reset}${resolution}" \
-  "              ${cyan}Desktop:    ${reset}${desktop}" \
-  "              ${cyan}Terminal:   ${reset}${terminal}" \
-  "              ${cyan}CPU:        ${reset}${cpu}" \
-  "              ${cyan}GPU:        ${reset}${gpu}" \
-  "              ${cyan}Memory:     ${reset}${memory}"
